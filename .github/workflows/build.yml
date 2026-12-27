@@ -33,6 +33,11 @@ on:
         required: true
         default: 'AstoCAD'
         type: string
+      create_release:
+        description: 'Als GitHub-Release veröffentlichen'
+        required: true
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -54,6 +59,8 @@ jobs:
   windows:
     name: Windows (${{ inputs.build_type }})
     if: inputs.platform != 'linux'
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     # Nicht windows-latest: Das hat nur noch Visual Studio 2026, die Pixi-Umgebung braucht 2022.
     # Inno Setup 6 ist auf diesem Runner schon installiert.
     runs-on: windows-2022
@@ -70,9 +77,11 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
-      - name: Build-Skripte aus Compile-Files dazulegen
+      - name: Build-Skripte dazulegen
+        id: source
         shell: bash
         run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git fetch origin "$GITHUB_SHA"
           git restore --source="$GITHUB_SHA" -- compile.ps1 installer.iss
 
@@ -129,6 +138,8 @@ jobs:
   linux:
     name: Linux (${{ inputs.build_type }})
     if: inputs.platform != 'windows'
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
@@ -147,8 +158,10 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
-      - name: Build-Skripte aus Compile-Files dazulegen
+      - name: Build-Skripte dazulegen
+        id: source
         run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git fetch origin "$GITHUB_SHA"
           git restore --source="$GITHUB_SHA" -- compile.sh installer.sh
 
@@ -186,3 +199,49 @@ jobs:
           path: Installer-Output/*.run
           compression-level: 0   # ist schon komprimiert
           if-no-files-found: error
+
+  release:
+    name: GitHub-Release
+    needs: [windows, linux]
+    # Nur wenn alles Gewählte geklappt hat. Eine abgewählte Plattform zählt als "skipped".
+    if: >-
+      !cancelled() && inputs.create_release
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write   # Release anlegen
+      actions: read     # Artifacts dieses Laufs herunterladen
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_COMMIT: ${{ needs.linux.outputs.commit || needs.windows.outputs.commit }}
+    steps:
+      - name: Dateien der Builds holen
+        run: |
+          gh run download "$GITHUB_RUN_ID" --dir artifacts
+          find artifacts -type f -exec ls -lh {} +
+
+      - name: Release veröffentlichen
+        run: |
+          # Benennung wie bisher: Tag "16.12.2026", Titel "16.12.2026 - V1".
+          # Weitere Releases am selben Tag: Tag "16.12.2026-V2", Titel "16.12.2026 - V2" usw.
+          day="$(TZ=Europe/Berlin date +%d.%m.%Y)"
+          suffix='' options=(--latest)
+          if [[ "$BUILD_TYPE" == debug ]]; then suffix='-debug' options=(--prerelease); fi
+          existing="$(gh api --paginate "repos/$GH_REPO/tags" --jq '.[].name')"
+          n=1 tag="$day$suffix"
+          while grep -qxF -- "$tag" <<< "$existing"; do
+            n=$((n + 1))
+            tag="$day-V$n$suffix"
+          done
+          {
+            echo "Inoffizieller Build von AstoCAD/FreeCAD, Quellcode: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$SOURCE_COMMIT"
+            echo
+            echo "- **Windows:** \`-Setup.exe\` installieren oder \`-Portable.zip\` entpacken und \`Astocad-Self.exe\` starten"
+            echo "- **Linux:** \`bash Astocad-Self-$BUILD_TYPE-Setup.run\` (ohne sudo)"
+          } > notes.md
+          mapfile -t files < <(find artifacts -type f)
+          gh release create "$tag" "${files[@]}" \
+            --target "$GITHUB_SHA" --title "$day - V$n${suffix/-/ }" \
+            --notes-file notes.md "${options[@]}"
