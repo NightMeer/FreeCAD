@@ -56,7 +56,7 @@ Aufruf: ./compile.sh [Optionen] [-- weitere CMake-Optionen]
   -d, --debug          Debug-Build statt Release
   -j, --jobs N         Anzahl paralleler Compiler-Jobs (Standard: automatisch)
       --no-installer   Nach dem Staging aufhören (schneller; Start über
-                       dist/<typ>/Astocad-Self)
+                       dist/<typ>/bin/astocad-self)
       --package-only   Nicht kompilieren, vorhandenen Build nur neu verpacken
   -h, --help           Diese Hilfe
 
@@ -218,7 +218,11 @@ pixi_run cmake --install "$BUILD_DIR" --prefix "$DIST_DIR" >"$BUILD_DIR/install.
 
 # Die FreeCAD-Menüeinträge gehören nicht ins Paket; der Installer legt einen eigenen an.
 rm -f -- "$DIST_DIR/share/applications/org.freecad.FreeCAD.desktop"
+# AstoCAD-Logo für Menüeintrag und Fenster. FreeCAD sucht "freecad" zuerst in icons/ des
+# Programmordners; das restliche Aussehen bleibt unverändert.
 cp -- package/bundle/branding/AstoCAD.svg "$DIST_DIR/Astocad-Self.svg"
+mkdir -p "$DIST_DIR/icons"
+cp -- package/bundle/branding/AstoCAD.svg "$DIST_DIR/icons/freecad.svg"
 
 # ==========================================
 # 4. Isolations-Launcher Astocad-Self erzeugen
@@ -228,10 +232,10 @@ step "[4/6] Erzeuge Launcher Astocad-Self..."
 # Entspricht Astocad-Self.exe: startet bin/FreeCAD mit eigenem Benutzerverzeichnis, damit sich
 # Einstellungen/Makros nicht mit einer normalen FreeCAD-Installation vermischen. Die übrigen
 # Variablen sind dieselben, die das offizielle AppImage setzt (AppDir/AppRun).
-cat > "$DIST_DIR/Astocad-Self" <<'LAUNCHER'
+cat > "$DIST_DIR/bin/astocad-self" <<'LAUNCHER'
 #!/usr/bin/env bash
 set -eu
-HERE="$(dirname -- "$(readlink -f -- "$0")")"
+HERE="$(dirname -- "$(dirname -- "$(readlink -f -- "$0")")")"
 
 # Eigenes Benutzerverzeichnis (unter Windows: %APPDATA%\Astocad-Self).
 # FreeCAD ignoriert die Variablen, wenn der Ordner nicht existiert -> vorher anlegen.
@@ -253,22 +257,22 @@ export XKB_CONFIG_EXTRA_PATH="${XKB_CONFIG_EXTRA_PATH:-$HERE/share/xkeyboard-con
 export XCURSOR_PATH="${XCURSOR_PATH:-$HOME/.local/share/icons:$HOME/.icons:/usr/share/icons:/usr/share/pixmaps:$HERE/share/icons}"
 
 # Wie das AppImage standardmäßig X11 (unter Wayland: XWayland) verwenden.
-# Natives Wayland testen: FREECAD_QT_QPA_PLATFORM=wayland Astocad-Self
+# Natives Wayland testen: FREECAD_QT_QPA_PLATFORM=wayland astocad-self
 export QT_QPA_PLATFORM="${FREECAD_QT_QPA_PLATFORM:-xcb}"
 export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}"
 
 # Ordnet das Fenster dem Menüeintrag astocad-self.desktop zu (Icon in der Taskleiste)
 export FREECAD_DESKTOP_FILE=astocad-self
 
-# "Astocad-Self --cmd ..." startet die Konsolenversion
+# "astocad-self --cmd ..." startet die Konsolenversion
 if [ "${1:-}" = --cmd ]; then
     shift
     exec "$HERE/bin/FreeCADCmd" "$@"
 fi
 exec "$HERE/bin/FreeCAD" "$@"
 LAUNCHER
-chmod 755 "$DIST_DIR/Astocad-Self"
-ok "dist/$BUILD_TYPE/Astocad-Self erstellt."
+chmod 755 "$DIST_DIR/bin/astocad-self"
+ok "dist/$BUILD_TYPE/bin/astocad-self erstellt."
 
 # ==========================================
 # 5. Funktionstest
@@ -287,7 +291,7 @@ done
 # 5.2 Startet das Programm, und funktioniert Python samt 3D-Bibliothek?
 #     Eigenes XDG_DATA_HOME, damit der Test keine echten Einstellungen anfasst.
 test_home="$(mktemp -d)"
-run_cmd() { XDG_DATA_HOME="$test_home" "$DIST_DIR/Astocad-Self" --cmd --safe-mode "$@" </dev/null; }
+run_cmd() { XDG_DATA_HOME="$test_home" "$DIST_DIR/bin/astocad-self" --cmd --safe-mode "$@" </dev/null; }
 run_cmd --version || stop_build "Das gebaute Programm startet nicht."
 run_cmd --console "from pivy import coin; import freecad; print('Python/Pivy OK:', coin.SoDB.getVersion())" \
     | tee "$test_home/out"
@@ -297,7 +301,7 @@ ok "Funktionstest bestanden."
 
 if (( ! MAKE_INSTALLER )); then
     printf '\n'
-    ok "Fertig (ohne Installer). Starten mit: ./dist/$BUILD_TYPE/Astocad-Self"
+    ok "Fertig (ohne Installer). Starten mit: ./dist/$BUILD_TYPE/bin/astocad-self"
     exit 0
 fi
 

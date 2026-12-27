@@ -12,7 +12,8 @@ OutputBaseFilename=Astocad-Self-Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
-UninstallDisplayIcon={app}\bin\FreeCAD.exe
+SetupIconFile=astocad-self.ico
+UninstallDisplayIcon={app}\Astocad-Self.exe
 PrivilegesRequired=lowest
 DisableDirPage=no
 AppendDefaultDirName=yes
@@ -24,8 +25,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\Astocad-Self\Astocad-Self"; Filename: "{app}\Astocad-Self.exe"; IconFilename: "{app}\bin\FreeCAD.exe"
-Name: "{userdesktop}\Astocad-Self"; Filename: "{app}\Astocad-Self.exe"; IconFilename: "{app}\bin\FreeCAD.exe"; Tasks: desktopicon
+Name: "{userprograms}\Astocad-Self\Astocad-Self"; Filename: "{app}\Astocad-Self.exe"; IconFilename: "{app}\Astocad-Self.exe"
+Name: "{userdesktop}\Astocad-Self"; Filename: "{app}\Astocad-Self.exe"; IconFilename: "{app}\Astocad-Self.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Astocad-Self.exe"; Description: "{cm:LaunchProgram,Astocad-Self}"; Flags: nowait postinstall skipifsilent

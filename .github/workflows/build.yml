@@ -83,7 +83,7 @@ jobs:
         run: |
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git fetch origin "$GITHUB_SHA"
-          git restore --source="$GITHUB_SHA" -- compile.ps1 installer.iss
+          git restore --source="$GITHUB_SHA" -- compile.ps1 installer.iss astocad-self.ico
 
       - name: Pixi installieren
         uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94 # v0.11.2

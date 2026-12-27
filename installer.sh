@@ -94,7 +94,7 @@ BIN_LINK="$HOME/.local/bin/astocad-self"
     cat <<'UNINSTALL'
 [ -f "$DIR/$MARKER" ] || { echo "In $DIR ist nichts installiert." >&2; exit 1; }
 rm -f -- "${FILES[@]}"
-if [ -L "$BIN_LINK" ] && [ "$(readlink -- "$BIN_LINK")" = "$DIR/Astocad-Self" ]; then rm -f -- "$BIN_LINK"; fi
+if [ -L "$BIN_LINK" ] && [ "$(readlink -- "$BIN_LINK")" = "$DIR/bin/astocad-self" ]; then rm -f -- "$BIN_LINK"; fi
 rm -rf -- "$DIR"
 command -v update-desktop-database >/dev/null && update-desktop-database "$(dirname -- "${FILES[0]}")" || true
 echo "Astocad-Self wurde entfernt."
@@ -118,16 +118,20 @@ GenericName=CAD Application
 GenericName[de]=CAD-Anwendung
 Comment=Feature based Parametric Modeler
 Comment[de]=Feature-basierter parametrischer Modellierer
-Exec="$INSTALL_DIR/Astocad-Self" %F
+Exec="$INSTALL_DIR/bin/astocad-self" %F
 Icon=astocad-self
 Terminal=false
 Categories=Graphics;Science;Engineering;
 StartupNotify=true
 DESKTOP
 chmod 755 "$MENU_FILE"
-if [[ ! -e "$BIN_LINK" || -L "$BIN_LINK" ]]; then ln -sfn -- "$INSTALL_DIR/Astocad-Self" "$BIN_LINK"; fi
+# Dieselbe Verknüpfung im Programmordner: Skripte können unter Linux kein eigenes Symbol haben,
+# der Dateimanager zeigt aber das Symbol einer .desktop-Datei an.
+cp -- "$MENU_FILE" "$INSTALL_DIR/$APP_NAME.desktop"
+if [[ ! -e "$BIN_LINK" || -L "$BIN_LINK" ]]; then ln -sfn -- "$INSTALL_DIR/bin/astocad-self" "$BIN_LINK"; fi
 
-if (( DESKTOP_ICON )); then
+# Eine schon vorhandene Verknüpfung immer mit aktualisieren
+if (( DESKTOP_ICON )) || [[ -e "$DESKTOP_FILE" ]]; then
     mkdir -p -- "$DESKTOP_DIR"
     cp -- "$MENU_FILE" "$DESKTOP_FILE"      # cp behält das Ausführbar-Recht, sonst fragt KDE nach
     chmod 755 "$DESKTOP_FILE"
@@ -144,7 +148,7 @@ echo "  Deinstallieren:  $INSTALL_DIR/uninstall.sh"
 if (( ! ASSUME_YES )); then
     read -rp "$APP_NAME jetzt starten? [J/n]: " answer
     if [[ "$answer" != [nN]* ]]; then
-        setsid "$INSTALL_DIR/Astocad-Self" >/dev/null 2>&1 </dev/null &
+        setsid "$INSTALL_DIR/bin/astocad-self" >/dev/null 2>&1 </dev/null &
     fi
 fi
 exit 0

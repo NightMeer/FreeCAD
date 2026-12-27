@@ -72,6 +72,7 @@ $buildType = if ($Debug) { "debug" } else { "release" }
 $buildDir  = ".\build\$buildType"
 $distDir   = ".\dist\$buildType"
 $pixiEnv   = ".\.pixi\envs\default"
+$appIcon   = ".\astocad-self.ico"
 
 Write-Host "==========================================" -ForegroundColor Cyan
 Write-Host " Starte Build im Modus: $($buildType.ToUpper())" -ForegroundColor Cyan
@@ -126,6 +127,11 @@ if (-not (Test-Path $csc)) {
                -Hint "Benoetigt wird das .NET Framework 4.x (unter Windows 10/11 normalerweise vorhanden)."
 }
 
+# 1.5 Programmsymbol (fuer Launcher und Installer)
+if (-not (Test-Path $appIcon)) {
+    Stop-Build -Message "astocad-self.ico fehlt (muss neben compile.ps1 liegen)."
+}
+
 Write-Host "Alle Tools vorhanden (Pixi, Visual Studio C++, Inno Setup, csc)." -ForegroundColor Green
 
 # ==========================================
@@ -175,6 +181,11 @@ Copy-Item -Path "$pixiEnv\DLLs"        -Destination "$distDir\bin\" -Recurse -Fo
 Copy-Item -Path "$pixiEnv\python*.exe" -Destination "$distDir\bin\" -Force -ErrorAction SilentlyContinue
 Copy-Item -Path "$pixiEnv\python*.dll" -Destination "$distDir\bin\" -Force -ErrorAction SilentlyContinue
 
+# 3.5 AstoCAD-Logo als Fenstersymbol. FreeCAD sucht "freecad" zuerst in icons\ des
+#     Programmordners; das restliche Aussehen bleibt unveraendert.
+New-Item -ItemType Directory -Path "$distDir\icons" -Force | Out-Null
+Copy-Item -Path ".\package\bundle\branding\AstoCAD.svg" -Destination "$distDir\icons\freecad.svg" -Force
+
 # ==========================================
 # 4. Isolations-Launcher Astocad-Self.exe kompilieren
 # ==========================================
@@ -220,7 +231,7 @@ class Program {
 $tempCs = Join-Path $env:TEMP "AstocadLauncher.cs"
 Set-Content -Path $tempCs -Value $launcherCode -Encoding UTF8
 
-& $csc /nologo /target:winexe /optimize+ /out:"$distDir\Astocad-Self.exe" $tempCs
+& $csc /nologo /target:winexe /optimize+ "/win32icon:$appIcon" /out:"$distDir\Astocad-Self.exe" $tempCs
 Assert-ExitCode "Launcher Kompilierung (Astocad-Self.exe)"
 Remove-Item -Path $tempCs -Force -ErrorAction SilentlyContinue
 
