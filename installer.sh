@@ -108,6 +108,8 @@ mv -T -- "$TMP_DIR" "$INSTALL_DIR"
 trap - EXIT
 
 # Menüeintrag, Icon, Terminal-Befehl
+# Icon= zeigt direkt auf die Bilddatei: Einen neu angelegten Symbolordner kennt die laufende
+# KDE-Oberfläche sonst erst nach dem nächsten Anmelden und zeigt so lange ein leeres Symbol.
 mkdir -p -- "$(dirname -- "$MENU_FILE")" "$(dirname -- "$ICON_FILE")" "$(dirname -- "$BIN_LINK")"
 cp -- "$INSTALL_DIR/Astocad-Self.svg" "$ICON_FILE"
 cat > "$MENU_FILE" <<DESKTOP
@@ -119,7 +121,7 @@ GenericName[de]=CAD-Anwendung
 Comment=Feature based Parametric Modeler
 Comment[de]=Feature-basierter parametrischer Modellierer
 Exec="$INSTALL_DIR/bin/astocad-self" %F
-Icon=astocad-self
+Icon=$INSTALL_DIR/Astocad-Self.png
 Terminal=false
 Categories=Graphics;Science;Engineering;
 StartupNotify=true

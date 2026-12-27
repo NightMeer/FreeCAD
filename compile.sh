@@ -221,6 +221,7 @@ rm -f -- "$DIST_DIR/share/applications/org.freecad.FreeCAD.desktop"
 # AstoCAD-Logo für Menüeintrag und Fenster. FreeCAD sucht "freecad" zuerst in icons/ des
 # Programmordners; das restliche Aussehen bleibt unverändert.
 cp -- package/bundle/branding/AstoCAD.svg "$DIST_DIR/Astocad-Self.svg"
+cp -- package/bundle/branding/AstoCAD.png "$DIST_DIR/Astocad-Self.png"
 mkdir -p "$DIST_DIR/icons"
 cp -- package/bundle/branding/AstoCAD.svg "$DIST_DIR/icons/freecad.svg"
 
