@@ -1,0 +1,188 @@
+# Baut Astocad-Self für Windows und Linux auf GitHub.
+#
+# Diese Datei liegt im Branch "Compile-Files". Der FreeCAD/AstoCAD-Quellcode kommt aus dem
+# Branch "AstoCAD", die Build-Skripte (compile.ps1/.sh, installer.iss/.sh) kommen von hier.
+# Eigene Änderungen immer in "Compile-Files" machen, "AstoCAD" wird beim Synchronisieren ersetzt.
+#
+# Der Knopf "Run workflow" erscheint, sobald diese Datei im Standard-Branch "AstoCAD" liegt.
+# Nach jedem "Sync fork" deshalb "Compile-Files" per Pull Request wieder in "AstoCAD" mergen.
+name: Build Astocad-Self Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Plattform'
+        required: true
+        default: 'windows + linux'
+        type: choice
+        options:
+          - 'windows + linux'
+          - windows
+          - linux
+      build_type:
+        description: 'Build-Typ'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+      source_ref:
+        description: 'Quellcode: Branch, Tag oder Commit'
+        required: true
+        default: 'AstoCAD'
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  BUILD_TYPE: ${{ inputs.build_type }}
+  PIXI_VERSION: v0.87.0
+  PIXI_NO_TELEMETRY: '1'
+  # Compiler-Cache (Einstellungen wie in AstoCADs sub_buildPixi.yml)
+  CCACHE_DIR: ${{ github.workspace }}/ccache
+  CCACHE_COMPRESS: 'true'
+  CCACHE_COMPRESSLEVEL: '5'
+  CCACHE_MAXSIZE: 2G
+  CCACHE_NODIRECT: 'true'
+  CCACHE_NOHASHDIR: 'true'
+  CCACHE_SLOPPINESS: include_file_ctime,include_file_mtime,pch_defines,time_macros
+
+jobs:
+  windows:
+    name: Windows (${{ inputs.build_type }})
+    if: inputs.platform != 'linux'
+    # Nicht windows-latest: Das hat nur noch Visual Studio 2026, die Pixi-Umgebung braucht 2022.
+    # Inno Setup 6 ist auf diesem Runner schon installiert.
+    runs-on: windows-2022
+    timeout-minutes: 350
+    env:
+      CCACHE_COMPILERCHECK: '%compiler%'
+    steps:
+      # fetch-depth 0: FreeCAD ermittelt seine Revisionsnummer aus dem kompletten Verlauf.
+      # Submodule holt das Build-Skript selbst (Pixi-Task "initialize").
+      - name: Quellcode holen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_ref }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Build-Skripte aus Compile-Files dazulegen
+        shell: bash
+        run: |
+          git fetch origin "$GITHUB_SHA"
+          git restore --source="$GITHUB_SHA" -- compile.ps1 installer.iss
+
+      - name: Pixi installieren
+        uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94 # v0.11.2
+        with:
+          pixi-version: ${{ env.PIXI_VERSION }}
+          cache: false
+          locked: true
+
+      - name: Compiler-Cache laden
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-windows-${{ inputs.build_type }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-windows-${{ inputs.build_type }}-
+
+      - name: Bauen und Installer erstellen (compile.ps1)
+        shell: pwsh
+        run: |
+          $options = @{}
+          if ($env:BUILD_TYPE -eq 'debug') { $options.Debug = $true }
+          ./compile.ps1 @options
+          exit $LASTEXITCODE
+
+      # Auch nach einem Abbruch speichern, damit der nächste Versuch dort weitermachen kann.
+      - name: Compiler-Cache speichern
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-windows-${{ inputs.build_type }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Portables ZIP erstellen
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force "build/$env:BUILD_TYPE"   # Platz schaffen
+          Push-Location "dist/$env:BUILD_TYPE"
+          7z a -tzip -mx=5 -bso0 -bsp0 "../../Installer-Output/Astocad-Self-$env:BUILD_TYPE-Portable.zip" *
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          Get-ChildItem Installer-Output
+
+      - name: Ergebnis hochladen
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Astocad-Self-windows-${{ inputs.build_type }}
+          path: |
+            Installer-Output/*.exe
+            Installer-Output/*.zip
+          compression-level: 0   # ist schon komprimiert
+          if-no-files-found: error
+
+  linux:
+    name: Linux (${{ inputs.build_type }})
+    if: inputs.platform != 'windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      CCACHE_COMPILERCHECK: '%compiler% -dumpfullversion -dumpversion'
+    steps:
+      # Auf dem Runner ist wenig frei; Android- und .NET-Pakete werden hier nicht gebraucht.
+      - name: Speicherplatz schaffen
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          df -h /
+
+      - name: Quellcode holen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_ref }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Build-Skripte aus Compile-Files dazulegen
+        run: |
+          git fetch origin "$GITHUB_SHA"
+          git restore --source="$GITHUB_SHA" -- compile.sh installer.sh
+
+      - name: Pixi installieren
+        uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94 # v0.11.2
+        with:
+          pixi-version: ${{ env.PIXI_VERSION }}
+          cache: false
+          locked: true
+
+      - name: Compiler-Cache laden
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-${{ inputs.build_type }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-linux-${{ inputs.build_type }}-
+
+      - name: Bauen, testen und Installer erstellen (compile.sh)
+        run: |
+          options=()
+          if [[ "$BUILD_TYPE" == debug ]]; then options+=(--debug); fi
+          ./compile.sh "${options[@]}"
+
+      - name: Compiler-Cache speichern
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-${{ inputs.build_type }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Ergebnis hochladen
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Astocad-Self-linux-${{ inputs.build_type }}
+          path: Installer-Output/*.run
+          compression-level: 0   # ist schon komprimiert
+          if-no-files-found: error
