@@ -2,9 +2,10 @@
 #
 # Diese Datei liegt im Branch "Compile-Files". Der FreeCAD/AstoCAD-Quellcode kommt aus dem
 # Branch "AstoCAD", die Build-Skripte (compile.ps1/.sh, installer.iss/.sh) kommen von hier.
-# So bleibt "AstoCAD" eine reine Kopie des Originals und lässt sich jederzeit synchronisieren.
+# Eigene Änderungen immer in "Compile-Files" machen, "AstoCAD" wird beim Synchronisieren ersetzt.
 #
-# Der Knopf "Run workflow" erscheint nur, wenn "Compile-Files" der Standard-Branch des Repos ist.
+# Der Knopf "Run workflow" erscheint, sobald diese Datei im Standard-Branch "AstoCAD" liegt.
+# Nach jedem "Sync fork" deshalb "Compile-Files" per Pull Request wieder in "AstoCAD" mergen.
 name: Build Astocad-Self Installer
 
 on:
