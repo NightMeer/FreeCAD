@@ -5,6 +5,7 @@
 import math
 
 import FreeCAD
+import Part
 
 from .geometry_core import (
     BLONDEL_MAXIMUM,
@@ -25,6 +26,7 @@ from .geometry_plan import (
     flights_overlap,
     inner_corner_newel_sections,
     inset_flight_specs,
+    fit_sections_between_steps,
     fit_tangent_sections_to_footprint,
     make_stair_footprint,
     make_tangent_stair_footprint,
@@ -36,6 +38,7 @@ from .geometry_plan import (
     shift_section_ends,
     tangent_tread_faces,
     translated_plan,
+    uncovered_area,
     walking_line_treads,
 )
 from .geometry_profiles import MEMBER_SHAPES, POST_CAPS, RAIL_PROFILES
@@ -46,6 +49,9 @@ from .geometry_winders import balanced_winder_sections
 
 QT_TRANSLATE_NOOP = FreeCAD.Qt.QT_TRANSLATE_NOOP
 translate = FreeCAD.Qt.translate
+
+# Less of the outline than this, in mm2, is not worth a word.
+OPEN_FLOOR_TOLERANCE = 100.0
 
 from .object_components import (
     _claim_components,
@@ -59,15 +65,18 @@ from .object_stringers import CORNER_BLOCK_OWNERS
 from .object_utils import (
     _add_link_property,
     _add_property,
+    _clear_wedges,
+    _first_line,
     _flight_length,
     _side_insets,
-    _flight_path_dimension,
+    _flight_path_specs,
     _global_component_shape,
     _is_circular_flight,
     _is_landing_flight,
     _quantity_value,
     _uses_native_container_placement,
     get_flights,
+    link_lengths_beside_landings,
     tread_back_extension,
 )
 
@@ -1100,6 +1109,7 @@ class StairBaseMixin:
         self.set_properties(obj)
         # Also called on a copy, which has got a name of its own.
         _claim_components(obj)
+        link_lengths_beside_landings(obj)
         self._updating = False
 
     @staticmethod
@@ -1325,6 +1335,8 @@ class StairBaseMixin:
             flight.setEditorMode("WindingDistant", mode)
 
         self._updating = True
+        # The parts not yet made for the stair as it is now, once some are.
+        outdated = None
         try:
             floor_height = _quantity_value(obj.FloorHeight)
             total_risers = max(int(obj.NumberOfSteps), 2)
@@ -1390,6 +1402,7 @@ class StairBaseMixin:
             step_footprint = None
             step_plan_shapes = None
             winding_geometry_valid = True
+            floor_complete = True
             # What the walking line runs round and the steps' widths, and
             # how far the nosings it measures between stand in front of
             # their risers.
@@ -1446,18 +1459,7 @@ class StairBaseMixin:
                 for flight in flights[1:]
             ]
             if has_tangent_geometry:
-                flight_specs = [
-                    (
-                        str(flight.FlightType),
-                        _flight_path_dimension(flight),
-                        _quantity_value(flight.Width),
-                        _quantity_value(flight.Angle),
-                        str(flight.Rotation),
-                        str(flight.EntryDirection),
-                        str(flight.ExitDirection),
-                    )
-                    for flight in flights
-                ]
+                flight_specs = _flight_path_specs(flights)
                 turn_types = [str(flight.TurnType) for flight in flights[1:]]
                 balanced_sections, average_going = (
                     tangent_flight_sections(
@@ -1485,11 +1487,20 @@ class StairBaseMixin:
                 )
                 if has_landing_flight:
                     partition_faces = tangent_tread_faces(
-                        balanced_sections, flight_specs
+                        balanced_sections, flight_specs, turn_types, start_angle, end_angle
                     )
                     winding_geometry_valid = (
                         len(partition_faces) == len(balanced_sections) - 1
                         and all(face.isValid() for face in partition_faces)
+                    )
+                    if winding_geometry_valid:
+                        balanced_sections = fit_sections_between_steps(
+                            balanced_sections, partition_faces
+                        )
+                    # The other plans are checked as a partition; here a
+                    # landing at an angle may lie over a flight.
+                    floor_complete = not winding_geometry_valid or (
+                        uncovered_area(partition_faces, balanced_footprint) <= OPEN_FLOOR_TOLERANCE
                     )
                 else:
                     partition_faces = balanced_tread_faces(balanced_sections, balanced_footprint)
@@ -1837,6 +1848,7 @@ class StairBaseMixin:
             self._update_plan(
                 obj, layouts, balanced_sections, balanced_footprint
             )
+            outdated = ["ConcreteGeometry", "StepsGroup", "StringersGroup", "HandrailsGroup"]
             if obj.StairType == "Concrete":
                 obj.setEditorMode("StepsEnabled", 0)
                 obj.setEditorMode("StepRiserOverlap", 2)
@@ -1855,6 +1867,7 @@ class StairBaseMixin:
                     balanced_plan_shapes,
                     allow_structure_changes,
                 )
+                outdated.remove("ConcreteGeometry")
                 if obj.StepsEnabled:
                     self._update_wood(
                         obj,
@@ -1868,6 +1881,7 @@ class StairBaseMixin:
                     self._join_steps(obj)
                 elif allow_structure_changes:
                     self._remove_steps_group(obj)
+                outdated = ["HandrailsGroup"]
             else:
                 obj.setEditorMode("StepsEnabled", 2)
                 obj.setEditorMode("StepRiserOverlap", 0)
@@ -1887,6 +1901,7 @@ class StairBaseMixin:
                 # nosings as they are rounded.
                 self._round_nosings(obj)
                 self._join_steps(obj)
+                outdated.remove("StepsGroup")
                 self._update_stringers(
                     obj,
                     layouts,
@@ -1895,6 +1910,7 @@ class StairBaseMixin:
                     riser_height,
                     allow_structure_changes,
                 )
+                outdated.remove("StringersGroup")
             self._update_handrails(
                 obj,
                 layouts,
@@ -1904,6 +1920,11 @@ class StairBaseMixin:
                 riser_height,
                 allow_structure_changes,
             )
+            outdated = []
+            if not floor_complete:
+                obj.GeometryStatus = translate(
+                    "BIM", "{}; the steps leave part of its outline open"
+                ).format(obj.GeometryStatus)
             if self._shortened_picket_feet:
                 obj.GeometryStatus = translate(
                     "BIM", "{}; picket feet stop short of the step housings"
@@ -1911,6 +1932,26 @@ class StairBaseMixin:
             self._update_handrail_joinery(obj)
             if obj.StairType != "Concrete" and getattr(obj, "StringerJoinery", True):
                 self._update_stringer_joinery(obj)
+            if obj.StairType != "Concrete":
+                self._leave_out_boards(obj)
+                self._name_boards_astray(obj)
+                self._name_loose_steps(obj)
+        except Exception as error:
+            # The caller tells of the error, if anyone does.
+            for name in outdated or ():
+                made = getattr(obj, name, None)
+                for part in getattr(made, "Group", [made] if made else []):
+                    if getattr(part, "GeneratedBy", "") == obj.Name:
+                        part.Shape = Part.Shape()
+                        _clear_wedges(part)
+            if outdated is None:
+                status = translate("BIM", "Not rebuilt, still as it was before: {}")
+            elif outdated:
+                status = translate("BIM", "Not finished, parts are missing: {}")
+            else:
+                status = translate("BIM", "{1}; not all joints between its parts are made: {0}")
+            obj.GeometryStatus = status.format(_first_line(error), obj.GeometryStatus)
+            raise
         finally:
             self._updating = False
 
